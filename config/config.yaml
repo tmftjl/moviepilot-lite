@@ -1,0 +1,127 @@
+# ============================================================
+#  MoviePilot-Lite 配置文件
+#  对应原版 MoviePilot 的：settings（app/core/config.py 中本精简版用到的项）
+#  + 「设定 → 目录」Directories（按顺序匹配）+「媒体服务器」Jellyfin
+# ============================================================
+
+settings:
+  # ---------- TMDB（原版 TMDB_API_KEY / TMDB_LOCALE / TMDB_API_DOMAIN / TMDB_IMAGE_DOMAIN） ----------
+  # 32 位 TMDB API Key（v3 auth）。可以沿用 MoviePilot 内置的默认 key，或填自己的。
+  tmdb_api_key: "PUT_TMDB_API_KEY_HERE"
+  tmdb_lang: zh-CN
+  tmdb_api_domain: api.themoviedb.org
+  tmdb_image_domain: image.tmdb.org
+
+  # 网络代理（原版 PROXY_HOST）：访问 TMDB / 图片下载用；留空则直连。
+  # 例：http://127.0.0.1:7890 （本机的 Clash Party / Mihomo）
+  proxy_host: "http://127.0.0.1:7890"
+
+  # ---------- 媒体文件/字幕后缀（原版 RMT_MEDIAEXT / RMT_SUBEXT） ----------
+  rmt_mediaext: ['.mp4', '.mkv', '.ts', '.iso', '.rmvb', '.avi', '.mov', '.mpeg', '.mpg', '.wmv',
+                 '.3gp', '.asf', '.m4v', '.flv', '.m2ts', '.strm', '.tp', '.f4v']
+  rmt_subext: ['.srt', '.ass', '.ssa', '.sup']
+  # 外挂字幕默认语言后缀（原版 DEFAULT_SUB），整理后命名为 <视频名>.default.chi.<default_sub>.<ext>
+  default_sub: zh-cn
+
+  # ---------- 重命名模板（原版 MOVIE_RENAME_FORMAT / TV_RENAME_FORMAT，原样照搬） ----------
+  # 支持 Jinja2 语法子集：{{var}}、{% if var %}...{% endif %}（支持 not）
+  # 可用变量：title / year / season / episode / season_episode / part / videoFormat / fileExt
+  movie_rename_format: >-
+    {{title}}{% if year %} ({{year}}){% endif %}/{{title}}{% if year %} ({{year}}){% endif %}{% if part %}-{{part}}{% endif %}{% if videoFormat %} - {{videoFormat}}{% endif %}{{fileExt}}
+  tv_rename_format: >-
+    {{title}}{% if year %} ({{year}}){% endif %}/Season {{season}}/{{title}} - {{season_episode}}{% if part %}-{{part}}{% endif %}{% if episode %} - 第 {{episode}} 集{% endif %}{{fileExt}}
+
+  # ---------- 目录监控 / 整理（原版 Monitor / Transfer 配置） ----------
+  monitor_interval: 3        # 轮询监控目录间隔（秒）；对应原版 watchfiles 实时监控
+  stable_seconds: 6          # 文件大小与修改时间连续不变 N 秒后才开始处理（等上传完成）
+  transfer_type: move        # 整理方式：move（精简版仅支持 move）
+  overwrite_mode: size       # 目标已存在时：size = 大小相同则跳过，不同则覆盖（values: size / never）
+
+  # ---------- Jellyfin 媒体库刷新（原版插件 MediaServerRefresh） ----------
+  jellyfin:
+    enabled: true
+    host: http://127.0.0.1:8096
+    apikey: "PUT_JELLYFIN_APIKEY_HERE"   # Jellyfin 控制台 → API 密钥 → 新建给本程序专用
+    refresh_delay: 5                     # 整理完成后延迟 N 秒再刷新媒体库（原版插件 delay=5）
+
+  # ---------- Web 状态页（替代原版 3000 端口 Web 后台里的状态/日志/历史查看，无登录） ----------
+  web:
+    enabled: true
+    host: 0.0.0.0
+    port: 3000
+    icon: ""                 # 图标路径（留空 = 项目根目录 icon.png，CasaOS 卡片也用它）
+
+  # ---------- 日志 ----------
+  logging:
+    level: INFO
+    dir: logs                # 日志目录（相对项目根目录）：moviepilot_lite.log（轮转）+ history.jsonl
+    console: true            # 同时输出到控制台（systemd 下进 journal）
+    max_bytes: 10485760      # 单日志文件 10MB 轮转
+    backup_count: 7
+
+# ============================================================
+#  文件整理目录配置（原版「设定 → 目录」的 Directories，按顺序匹配）
+#    download_path    监控目录（待整理）
+#    library_path     整理后的媒体库目录
+#    media_type       适用媒体类型：电影 / 电视剧 / 留空=全部
+#    media_category   适用媒体类别（category.yaml 中的二级分类名）/ 留空=全部类别
+#    monitor_type     监控方式：monitor（目录监控）/ 留空不监控
+#    monitor_mode     监控模式：fast（对应原版配置项，精简版统一为轮询）
+#    transfer_type    整理方式：move
+#    overwrite_mode   覆盖模式：size / never
+#    renaming         是否重命名（精简版仅支持 true）
+#    scraping         是否刮削 NFO/图片
+#    notify           原版为消息通知开关（本精简版无通知渠道，仅保留配置项）
+# ============================================================
+directories:
+  - name: 动漫库-动漫（全部动画剧集）
+    download_path: /DATA/Media/_incoming
+    library_path: /DATA/Media/Movies
+    media_type: 电视剧
+    media_category: 动漫
+    monitor_type: monitor
+    monitor_mode: fast
+    transfer_type: move
+    overwrite_mode: size
+    renaming: true
+    scraping: true
+    notify: true
+
+  - name: 动漫库-动画电影
+    download_path: /DATA/Media/_incoming
+    library_path: /DATA/Media/Movies
+    media_type: 电影
+    media_category: 动画电影
+    monitor_type: monitor
+    monitor_mode: fast
+    transfer_type: move
+    overwrite_mode: size
+    renaming: true
+    scraping: true
+    notify: true
+
+  - name: 剧集库-真人剧及其他
+    download_path: /DATA/Media/_incoming
+    library_path: /DATA/Media/剧集
+    media_type: 电视剧
+    media_category: ""
+    monitor_type: monitor
+    monitor_mode: fast
+    transfer_type: move
+    overwrite_mode: size
+    renaming: true
+    scraping: true
+    notify: true
+
+  - name: 电影库
+    download_path: /DATA/Media/_incoming
+    library_path: /DATA/Media/电影
+    media_type: 电影
+    media_category: ""
+    monitor_type: monitor
+    monitor_mode: fast
+    transfer_type: move
+    overwrite_mode: size
+    renaming: true
+    scraping: true
+    notify: true

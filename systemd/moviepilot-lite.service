@@ -1,0 +1,16 @@
+[Unit]
+Description=MoviePilot-Lite - incoming media auto organizer (for Jellyfin)
+Documentation=file:///opt/moviepilot-lite/README.md
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/moviepilot-lite
+ExecStart=/usr/bin/python3 -m moviepilot_lite --config /opt/moviepilot-lite/config/config.yaml run
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
