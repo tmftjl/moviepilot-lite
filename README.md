@@ -24,7 +24,7 @@
 | 媒体库刷新 | 插件 `MediaServerRefresh` | `jellyfin.py`：整理完成后延迟 `refresh_delay` 秒调 `POST /Library/Refresh`（API Key 鉴权） |
 | 整理历史 | Web「整理历史」 | `logs/history.jsonl` + `history` / `status` 命令 |
 | 日志 | `app/log.py` | `logger.py`：格式 `[时间] [INF/WRN/ERR] [模块] 消息`，`logs/moviepilot_lite.log` 按大小轮转；输出到控制台（systemd 下进 journal） |
-| Web 后台 | 3000 端口 Web 后台（登录 + 设定 + 分类策略 + 状态） | `web.py`：`/` 状态页（目录配置 / 整理历史 / 实时日志，15s 自动刷新）、`/settings` 设置页（可在网页里改 config.yaml 的全部配置：TMDB/代理/重命名模板/目录配置增删改/覆盖模式/Jellyfin/日志/Web，保存后一键重启生效）、`/category` 分类策略编辑（category.yaml）、`/restart` 重启、`/icon.png`、`/api/status`、`/healthz`。可选访问密码 `settings.web.password`（留空则免登录，同原版可设密码） |
+| Web 后台 | 3000 端口 Web 后台（状态 + 设置） | `web.py`：`/` 状态页（KPI / 目录路由 / 整理历史 / 实时日志，5s 自动刷新）、`/settings` 设置页（常用项直接显示，其余折叠「高级选项」）、`/restart` 重启、`/icon.png`、`/api/dashboard`、`/api/status`、`/healthz`。可选访问密码 `settings.web.password`（留空则免登录） |
 | 常驻服务 | Docker 容器（CasaOS 应用卡片） | Docker 容器 `moviepilot-lite` + CasaOS compose（`/var/lib/casaos/apps/moviepilot-lite/docker-compose.yml`，含图标与 x-casaos 元数据），也提供 systemd 单元备用 |
 
 ## 目录结构
@@ -76,8 +76,7 @@ systemctl restart moviepilot-lite && systemctl status moviepilot-lite
 | 页面 | 作用 |
 |---|---|
 | `/` | 状态：目录路由配置、最近整理记录、最近日志（15 秒自动刷新） |
-| `/settings` | 设置：TMDB key/语言/域名、代理、重命名模板、`default_sub`、整理方式/覆盖模式、监控间隔/稳定秒数、视频/字幕后缀、Jellyfin 开关/地址/API Key/刷新延迟、**目录配置表格（增删改、排序、媒体类型/类别、监控方式、重命名/刮削/通知开关）**、Web 端口/访问密码、日志级别/轮转。保存写入 `config.yaml`（旧文件备份 `config.yaml.bak`），点「立即重启服务生效」重启容器 |
-| `/category` | 分类策略：直接编辑 `category.yaml`（YAML 校验后保存） |
+| `/settings` | 设置（常用项直接显示，其余折叠进「高级选项」）：TMDB API Key / 代理地址；目录路由卡片（监控目录、入库目录、媒体类型、二级分类，更多选项折叠）；Jellyfin 开关/地址/API Key；Web 端口/访问密码。保存写入 `config.yaml`（旧文件备份 `config.yaml.bak`），保存后点「立即重启服务生效」。重命名模板、`category.yaml` 分类策略不在控制台显示，需要时直接改 `config/config.yaml` / `config/category.yaml` |
 
 `settings.web.password` 留空 = 不用登录（局域网自用）；填了则所有页面需要 HTTP Basic 登录（用户名任意，密码为该值）。
 
