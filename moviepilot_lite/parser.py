@@ -61,54 +61,35 @@ def _valid_episode(v):
     return 0 < int(v) < 1900
 
 
-
-# 方括号命名 [字幕组][番名][NCED][1080P][BDRip]... 里，用来识别「非标题」的标签组
-_TAG_WORDS = {
-    "bd", "bdrip", "bdremux", "brrip", "dvdrip", "hdrip", "hdtv", "remux", "webrip",
-    "web", "dl", "webdl", "bluray", "blu", "ray", "tv", "sp", "ova", "oad", "op", "ed",
-    "ncop", "nced", "pv", "cm", "menu", "creditless", "tokuten", "special", "extras",
-    "x264", "x265", "avc", "hevc", "av1", "hdr", "hdr10", "hdr10+", "dv", "dovi", "sdr",
-    "aac", "ac3", "eac3", "dts", "dtshd", "flac", "opus", "mp3", "pcm", "lac", "dual",
-    "audio", "ma10p", "hi10p", "main10", "chs", "cht", "gb", "big5", "gbk", "utf8",
-    "简繁", "简繁外挂", "简繁内封", "简体", "繁体", "简日", "繁日", "简中", "繁中",
-    "中字", "中英", "双语", "内封", "内嵌", "外挂", "外挂字幕", "字幕", "无修", "合集",
-    "全集", "特典", "合集+特典", "rev", "repack", "fin", "end", "mkv", "mp4",
-}
-_TECH_TOKEN_RE = re.compile(
-    r"(?i)^(?:\d{3,4}[pi]|[48]k|uhd|\d{1,2}bit|x26[45]|h\.?26[45]|ma10p|hi10p|hdr10\+?|\d+\.\d+ch)$")
-_GROUP_SPLIT_RE = re.compile(r"[\s._\-+&/]+")
+# 方括号中文标题兜底：anitopy 的 search_for_anime_title 在全方括号命名里只认拉丁字符的方括号组，
+# 纯中文标题（[字幕组][中文番名][10][1080P]...）会被跳过，导致把 HEVC-10bit 之类的标签当标题。
 _BRACKET_GROUP_RE = re.compile(r"[\[【]([^\]】]*)[\]】]")
+_BRACKET_SKIP_WORDS = {
+    "简体", "繁体", "简繁", "简日", "繁日", "简中", "繁中", "中字", "中英", "双语",
+    "字幕", "外挂", "内嵌", "内封", "外挂字幕", "内嵌字幕", "无修", "合集", "全集",
+    "特典", "特别篇", "特别版", "番外", "番外篇", "国漫", "日漫", "动漫", "动画",
+    "电影", "电视剧", "剧集", "高清", "超清", "蓝光", "原盘", "国语", "粤语", "日语",
+    "中配", "台配", "配音", "合集+特典", "简繁内封", "简繁外挂",
+}
+_BRACKET_SKIP_RE = re.compile(r"字幕组|字幕社|压制组|发布组|制作组|字幕|第\s*\d+\s*[集话話]|[Ss]\d{1,2}|^EP?\d{1,4}$", re.IGNORECASE)
 
 
-def _is_tag_group(g):
-    """判断方括号里的一组内容是不是技术标签/集数/年份（而不是标题）。"""
-    g = (g or "").strip()
-    if not g:
-        return True
-    if re.match(r"(?i)^\d{1,3}(?:[vV]\d+)?$", g):   # 01 / 01v2
-        return True
-    if re.match(r"^(?:19|20)\d{2}$", g):             # 年份
-        return True
-    tokens = [t for t in _GROUP_SPLIT_RE.split(g) if t]
-    if not tokens:
-        return True
-    for t in tokens:
-        tl = t.lower()
-        if tl in _TAG_WORDS or _TECH_TOKEN_RE.match(t):
+def _bracket_cjk_titles(text):
+    """从 [字幕组][中文番名][10][1080P]... 这类命名里取出方括号中的中文番名候选。"""
+    if not text or not re.search(r"[\u4e00-\u9fff]", text):
+        return []
+    titles = []
+    for m in _BRACKET_GROUP_RE.finditer(text):
+        g = (m.group(1) or "").strip()
+        if not g or not re.search(r"[\u4e00-\u9fff]", g):
             continue
-        return False
-    return True
-
-
-def bracket_title(text):
-    """从全方括号命名（[字幕组][番名][标签]...）里取番名：
-    跳过第一组（通常是字幕组/发布组）和技术标签组，取第一组像标题的内容。"""
-    groups = [m.group(1).strip() for m in _BRACKET_GROUP_RE.finditer(text or "")]
-    cands = [(i, g) for i, g in enumerate(groups) if not _is_tag_group(g)]
-    for i, g in cands:
-        if i > 0:
-            return g
-    return cands[0][1] if cands else ""
+        if g in _BRACKET_SKIP_WORDS or _BRACKET_SKIP_RE.search(g):
+            continue
+        if len(re.sub(r"[\s\W_]+", "", g)) < 2:
+            continue
+        if g not in titles:
+            titles.append(g)
+    return titles
 
 
 def _mpmeta_parse(stem):
@@ -128,12 +109,8 @@ def _mpmeta_parse(stem):
 
     def _add_name(x):
         x = (x or "").strip()
-        if not x or x in names:
-            return
-        # anitopy 解析纯中文方括号标题失败时会把 [HEVC-10bit] 之类的技术标签当标题，这里过滤掉
-        if _is_tag_group(x) or _TECH_TOKEN_RE.match(x):
-            return
-        names.append(x)
+        if x and x not in names:
+            names.append(x)
 
     for x in (getattr(m, "cn_name", None), getattr(m, "en_name", None), getattr(m, "name", None),
               getattr(m, "original_name", None)):
@@ -245,10 +222,15 @@ def parse_video_name(stem, parent_dir):
 
     bare = bool(matched and episode is not None and not title_part.strip())
 
+    # 原版 MoviePilot 的识别入口 MetaInfo()（WordsMatcher 自定义识别词 → find_metainfo → MetaAnime/MetaVideo）
+    mm = _mpmeta_parse(s)
+
     title = clean_title(title_part) if title_part.strip() else ""
-    if not title:
-        # [字幕组][番名][标签]... 这种把番名也放进方括号的命名，clean_title 会把整串都当标签去掉
-        title = bracket_title(title_part.strip() or s)
+    cjk_titles = _bracket_cjk_titles(s) if not title else []
+    if not title and cjk_titles:
+        title = cjk_titles[0]
+    if not title and mm and mm["names"]:
+        title = mm["names"][0]
     if not title:
         parent = os.path.basename((parent_dir or "").rstrip("/\\"))
         title = clean_title(parent)
@@ -265,8 +247,6 @@ def parse_video_name(stem, parent_dir):
             year = y
 
     alt_titles = []
-    # 原版 MoviePilot 的识别入口 MetaInfo()（WordsMatcher 自定义识别词 → find_metainfo → MetaAnime/MetaVideo）
-    mm = _mpmeta_parse(s)
     if mm:
         if not title and mm["names"]:
             title = mm["names"][0]
@@ -281,8 +261,11 @@ def parse_video_name(stem, parent_dir):
         for n in mm["names"]:
             if n not in alt_titles:
                 alt_titles.append(n)
-    if title and title not in alt_titles:
-        alt_titles.insert(0, title)
+    for n in cjk_titles:
+        if n not in alt_titles:
+            alt_titles.append(n)
+    if title:
+        alt_titles = [title] + [n for n in alt_titles if n != title]
     return {"title": title, "season": season, "episode": episode, "year": year,
             "bare": bare, "alt_titles": alt_titles,
             "tmdb_id": mm.get("tmdbid") if mm else None,

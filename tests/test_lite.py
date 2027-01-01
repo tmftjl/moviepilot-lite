@@ -9,7 +9,7 @@ sys.path.insert(0, ROOT)
 from moviepilot_lite.category import CategoryHelper
 from moviepilot_lite.config import Config
 from moviepilot_lite.parser import parse_video_name
-from moviepilot_lite.recognizer import select_directory
+from moviepilot_lite.recognizer import recognize, select_directory
 from moviepilot_lite.template import render_template
 
 FAILED = []
@@ -47,6 +47,80 @@ check("sxe episode", p["episode"], 5)
 p = parse_video_name("魔法少女伊莉雅：雪下的誓言 劇場版 Fate kaleid liner プリズマ☆イリヤ 雪下の誓い 2017", "/in")
 check("movie no episode", p["episode"], None)
 check("movie year", p["year"], 2017)
+
+# 全方括号 + 中文番名（anitopy 会跳过非拉丁方括号组，这里取中文方括号组作番名）
+p = parse_video_name("[DBD-Raws][君主·埃尔梅罗二世事件簿][10][1080P][BDRip][HEVC-10bit][FLAC]", "/in")
+check("bracket cjk title", p["title"], "君主·埃尔梅罗二世事件簿")
+check("bracket cjk episode", p["episode"], 10)
+p = parse_video_name("[桜都字幕组][某番名][05][1080P][简体]", "/in")
+check("bracket cjk skip group and tags", p["title"], "某番名")
+check("bracket cjk skip tags episode", p["episode"], 5)
+
+
+# ------------------------------------------------------------------ recognizer（与原版一致：精确匹配，无模糊/相关性兜底）
+class _FakeTmdb(object):
+    def __init__(self, movies=None, tvs=None, multis=None, aliases=None):
+        self._movies = movies or {}
+        self._tvs = tvs or {}
+        self._multis = multis or {}
+        self._aliases = aliases or {}
+        self.calls = []
+
+    def search_movie(self, query, year=None):
+        self.calls.append(("movie", query, year))
+        return self._movies.get(query, [])
+
+    def search_tv(self, query, year=None):
+        self.calls.append(("tv", query, year))
+        return self._tvs.get(query, [])
+
+    def search_multi(self, query):
+        self.calls.append(("multi", query, None))
+        return self._multis.get(query, [])
+
+    def alternative_names(self, kind, tmdb_id):
+        self.calls.append(("aliases", kind, tmdb_id))
+        return self._aliases.get(tmdb_id, [])
+
+
+qy = {"id": 95842, "name": "庆余年", "original_name": "庆余年", "first_air_date": "2019-11-26"}
+p = parse_video_name("庆余年 - S01E01", "/in")
+check("exact tv match", recognize(_FakeTmdb(tvs={"庆余年": [qy]}), p, "/in"), ("tv", 95842))
+
+alias_item = {"id": 55, "name": "Another Name", "original_name": "Another", "first_air_date": "2020-01-01"}
+p = parse_video_name("某剧 - S01E01", "/in")
+check("tv alias match",
+      recognize(_FakeTmdb(tvs={"某剧": [alias_item]}, aliases={55: ["某剧"]}), p, "/in"), ("tv", 55))
+
+long_cn = {"id": 85368, "name": "君主·埃尔梅罗二世事件簿 -魔眼收集列车 Grace note-",
+           "original_name": "ロード・エルメロイⅡ世の事件簿 -魔眼蒐集列車 Grace note-",
+           "first_air_date": "2019-07-06"}
+p = parse_video_name("[DBD-Raws][君主·埃尔梅罗二世事件簿][10][1080P][BDRip][HEVC-10bit][FLAC]", "/in")
+check("cjk prefix tv match",
+      recognize(_FakeTmdb(tvs={"君主·埃尔梅罗二世事件簿": [long_cn]}), p, "/in"), ("tv", 85368))
+no_sep = {"id": 56, "name": "君主·埃尔梅罗二世事件簿之别的", "original_name": "x", "first_air_date": "2020-01-01"}
+check("cjk prefix requires separator",
+      recognize(_FakeTmdb(tvs={"君主·埃尔梅罗二世事件簿": [no_sep]}), p, "/in"), None)
+
+other = {"id": 1, "name": "庆余年之帝王业", "original_name": "庆余年之帝王业", "first_air_date": "2024-01-01"}
+p = parse_video_name("庆余年 - S01E01", "/in")
+check("no fuzzy match", recognize(_FakeTmdb(tvs={"庆余年": [other]}), p, "/in"), None)
+
+fm = _FakeTmdb(multis={"庆余年1": [{"media_type": "movie", "id": 9, "title": "庆余年1", "release_date": "2024-01-01"}]})
+p = parse_video_name("庆余年1", "/in")
+check("unknown no year uses only multi", recognize(fm, p, "/in"), ("movie", 9))
+check("unknown no year no movie/tv search", [c for c in fm.calls if c[0] != "multi"], [])
+check("unknown no year multi called once", [c[0] for c in fm.calls], ["multi"])
+
+fm = _FakeTmdb(multis={"某片": [{"media_type": "movie", "id": 10, "title": "某片", "release_date": "2020-01-01"}]})
+p = parse_video_name("某片", "/in")
+check("multi exact movie", recognize(fm, p, "/in"), ("movie", 10))
+
+fm = _FakeTmdb(movies={"某片": [{"id": 11, "title": "某片", "original_title": "某片", "release_date": "2020-05-01"}]})
+p = parse_video_name("某片.2020.1080p", "/in")
+check("year movie exact match", recognize(fm, p, "/in"), ("movie", 11))
+check("year movie searched with year range",
+      [c[2] for c in fm.calls if c[0] == "movie"][:1], ["2020"])
 
 # ------------------------------------------------------------------ template
 cfg = Config(os.path.join(ROOT, "config", "config.yaml"))

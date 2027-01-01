@@ -66,6 +66,37 @@ class TmdbClient(object):
             p["year"] = str(year)
         return self._get("/search/movie", **p).get("results") or []
 
+    def search_multi(self, query):
+        p = {"query": query, "include_adult": "false"}
+        return self._get("/search/multi", **p).get("results") or []
+
+    def alternative_names(self, kind, tmdb_id):
+        """原版 tmdbapi.__get_names：取 TMDB 的别名/译名（用于搜索结果的第二轮匹配）。"""
+        path = ("/tv/%s" % tmdb_id) if kind == "tv" else ("/movie/%s" % tmdb_id)
+        data = self._get(path, append_to_response="alternative_titles,translations")
+        names = []
+        if kind == "tv":
+            alt = (data.get("alternative_titles") or {}).get("results") or []
+            for item in alt:
+                name = item.get("title")
+                if name and name not in names:
+                    names.append(name)
+            for tr in (data.get("translations") or {}).get("translations") or []:
+                name = (tr.get("data") or {}).get("name")
+                if name and name not in names:
+                    names.append(name)
+        else:
+            alt = (data.get("alternative_titles") or {}).get("titles") or []
+            for item in alt:
+                title = item.get("title")
+                if title and title not in names:
+                    names.append(title)
+            for tr in (data.get("translations") or {}).get("translations") or []:
+                title = (tr.get("data") or {}).get("title")
+                if title and title not in names:
+                    names.append(title)
+        return names
+
     def tv_details(self, tmdb_id):
         return self._get("/tv/%s" % tmdb_id,
                          append_to_response="external_ids,aggregate_credits,credits,images",
