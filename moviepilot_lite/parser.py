@@ -61,6 +61,128 @@ def _valid_episode(v):
     return 0 < int(v) < 1900
 
 
+
+# 方括号命名 [字幕组][番名][NCED][1080P][BDRip]... 里，用来识别「非标题」的标签组
+_TAG_WORDS = {
+    "bd", "bdrip", "bdremux", "brrip", "dvdrip", "hdrip", "hdtv", "remux", "webrip",
+    "web", "dl", "webdl", "bluray", "blu", "ray", "tv", "sp", "ova", "oad", "op", "ed",
+    "ncop", "nced", "pv", "cm", "menu", "creditless", "tokuten", "special", "extras",
+    "x264", "x265", "avc", "hevc", "av1", "hdr", "hdr10", "hdr10+", "dv", "dovi", "sdr",
+    "aac", "ac3", "eac3", "dts", "dtshd", "flac", "opus", "mp3", "pcm", "lac", "dual",
+    "audio", "ma10p", "hi10p", "main10", "chs", "cht", "gb", "big5", "gbk", "utf8",
+    "简繁", "简繁外挂", "简繁内封", "简体", "繁体", "简日", "繁日", "简中", "繁中",
+    "中字", "中英", "双语", "内封", "内嵌", "外挂", "外挂字幕", "字幕", "无修", "合集",
+    "全集", "特典", "合集+特典", "rev", "repack", "fin", "end", "mkv", "mp4",
+}
+_TECH_TOKEN_RE = re.compile(
+    r"(?i)^(?:\d{3,4}[pi]|[48]k|uhd|\d{1,2}bit|x26[45]|h\.?26[45]|ma10p|hi10p|hdr10\+?|\d+\.\d+ch)$")
+_GROUP_SPLIT_RE = re.compile(r"[\s._\-+&/]+")
+_BRACKET_GROUP_RE = re.compile(r"[\[【]([^\]】]*)[\]】]")
+
+
+def _is_tag_group(g):
+    """判断方括号里的一组内容是不是技术标签/集数/年份（而不是标题）。"""
+    g = (g or "").strip()
+    if not g:
+        return True
+    if re.match(r"(?i)^\d{1,3}(?:[vV]\d+)?$", g):   # 01 / 01v2
+        return True
+    if re.match(r"^(?:19|20)\d{2}$", g):             # 年份
+        return True
+    tokens = [t for t in _GROUP_SPLIT_RE.split(g) if t]
+    if not tokens:
+        return True
+    for t in tokens:
+        tl = t.lower()
+        if tl in _TAG_WORDS or _TECH_TOKEN_RE.match(t):
+            continue
+        return False
+    return True
+
+
+def bracket_title(text):
+    """从全方括号命名（[字幕组][番名][标签]...）里取番名：
+    跳过第一组（通常是字幕组/发布组）和技术标签组，取第一组像标题的内容。"""
+    groups = [m.group(1).strip() for m in _BRACKET_GROUP_RE.finditer(text or "")]
+    cands = [(i, g) for i, g in enumerate(groups) if not _is_tag_group(g)]
+    for i, g in cands:
+        if i > 0:
+            return g
+    return cands[0][1] if cands else ""
+
+
+def _mpmeta_parse(stem):
+    """
+    调用原版 MoviePilot 的识别入口 MetaInfo()（mpmeta 包，原样搬运：自定义识别词 WordsMatcher
+    → find_metainfo → MetaAnime/MetaVideo）。返回 None 表示不可用（缺少依赖时自动降级为纯正则解析）。
+    """
+    try:
+        from .mpmeta import MetaInfo
+    except Exception:
+        return None
+    try:
+        m = MetaInfo(stem)
+    except Exception:
+        return None
+    names = []
+
+    def _add_name(x):
+        x = (x or "").strip()
+        if not x or x in names:
+            return
+        # anitopy 解析纯中文方括号标题失败时会把 [HEVC-10bit] 之类的技术标签当标题，这里过滤掉
+        if _is_tag_group(x) or _TECH_TOKEN_RE.match(x):
+            return
+        names.append(x)
+
+    for x in (getattr(m, "cn_name", None), getattr(m, "en_name", None), getattr(m, "name", None),
+              getattr(m, "original_name", None)):
+        _add_name(x)
+    episode = getattr(m, "begin_episode", None)
+    season = getattr(m, "begin_season", None)
+    year = None
+    try:
+        year = int(getattr(m, "year")) if getattr(m, "year", None) else None
+    except Exception:
+        year = None
+    # 自定义识别词把英/日文标题替换成中文后，anitopy 的动漫识别分支可能取错标题（把标签组当标题），
+    # 这里用替换后的标题再走一次 MetaVideo 取回正确名称。
+    if getattr(m, "apply_words", None):
+        try:
+            from .mpmeta.words import WordsMatcher
+            from .mpmeta.metavideo import MetaVideo
+            replaced, _ = WordsMatcher().prepare(stem)
+            if replaced and replaced != stem:
+                v = MetaVideo(replaced)
+                for x in (getattr(v, "cn_name", None), getattr(v, "en_name", None),
+                          getattr(v, "name", None), getattr(v, "original_name", None)):
+                    _add_name(x)
+                if episode is None:
+                    episode = getattr(v, "begin_episode", None)
+                if season is None:
+                    season = getattr(v, "begin_season", None)
+                if year is None and getattr(v, "year", None):
+                    try:
+                        year = int(v.year)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+    tmdbid = getattr(m, "tmdbid", None)
+    mtype = getattr(getattr(m, "type", None), "value", None)  # 电影 / 电视剧 / 未知
+    if not names and episode is None and season is None and year is None and not tmdbid:
+        return None
+    return {
+        "names": names,
+        "season": season,
+        "episode": episode,
+        "year": year,
+        "tmdbid": int(tmdbid) if tmdbid else None,
+        "media_type": mtype if mtype in ("电影", "电视剧") else None,
+        "apply_words": list(getattr(m, "apply_words", None) or []),
+    }
+
+
 def parse_video_name(stem, parent_dir):
     """
     解析视频文件名（或字幕文件名）。
@@ -125,6 +247,9 @@ def parse_video_name(stem, parent_dir):
 
     title = clean_title(title_part) if title_part.strip() else ""
     if not title:
+        # [字幕组][番名][标签]... 这种把番名也放进方括号的命名，clean_title 会把整串都当标签去掉
+        title = bracket_title(title_part.strip() or s)
+    if not title:
         parent = os.path.basename((parent_dir or "").rstrip("/\\"))
         title = clean_title(parent)
         # 如果所在目录是 Season 1 / S01 之类，再往上取一层
@@ -138,4 +263,28 @@ def parse_video_name(stem, parent_dir):
         y = int(ym.group(1))
         if 1900 <= y <= 2099:
             year = y
-    return {"title": title, "season": season, "episode": episode, "year": year, "bare": bare}
+
+    alt_titles = []
+    # 原版 MoviePilot 的识别入口 MetaInfo()（WordsMatcher 自定义识别词 → find_metainfo → MetaAnime/MetaVideo）
+    mm = _mpmeta_parse(s)
+    if mm:
+        if not title and mm["names"]:
+            title = mm["names"][0]
+        if season is None and mm.get("season") is not None:
+            season = mm["season"]
+        if episode is None and mm.get("episode") is not None:
+            episode = mm["episode"]
+            if title_part.strip() == "" and not title:
+                title = mm["names"][0] if mm["names"] else ""
+        if year is None and mm.get("year"):
+            year = mm["year"]
+        for n in mm["names"]:
+            if n not in alt_titles:
+                alt_titles.append(n)
+    if title and title not in alt_titles:
+        alt_titles.insert(0, title)
+    return {"title": title, "season": season, "episode": episode, "year": year,
+            "bare": bare, "alt_titles": alt_titles,
+            "tmdb_id": mm.get("tmdbid") if mm else None,
+            "media_type": mm.get("media_type") if mm else None,
+            "apply_words": mm.get("apply_words") if mm else None}

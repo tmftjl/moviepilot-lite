@@ -104,8 +104,16 @@ def recognize(tmdb, parse, parent_dir):
     :return: (kind, tmdb_id) 或 None（无法识别）
     :raises TmdbError: 网络/接口故障（可重试）
     """
+    if parse.get("tmdb_id"):
+        _kind = {"电视剧": "tv", "电影": "movie"}.get(parse.get("media_type") or "")
+        if _kind:
+            log.info("文件名指定了 TMDB ID：%s %s" % (parse.get("media_type"), parse["tmdb_id"]))
+            return _kind, str(parse["tmdb_id"])
     queries = []
-    if parse.get("title"):
+    for q in (parse.get("alt_titles") or []):
+        if q and all(norm(q) != norm(x) for x in queries):
+            queries.append(q)
+    if parse.get("title") and all(norm(parse["title"]) != norm(x) for x in queries):
         queries.append(parse["title"])
     parent_title = clean_title(os.path.basename((parent_dir or "").rstrip("/\\")))
     if parent_title and all(norm(parent_title) != norm(q) for q in queries):
@@ -117,7 +125,7 @@ def recognize(tmdb, parse, parent_dir):
     kinds = ["tv", "movie"] if ep is not None else ["movie", "tv"]
     year = parse.get("year")
     all_errors = []
-    for q in queries[:2]:
+    for q in queries[:4]:
         best, fallbacks, errors = _try_query(tmdb, q, kinds, ep, year)
         all_errors.extend(errors)
         if best and best[0] >= 55:
@@ -141,7 +149,7 @@ def recognize(tmdb, parse, parent_dir):
             log.info("TMDB识别结果（相关性兜底）：%s %s (%s) %s"
                      % ("电视剧" if kind == "tv" else "电影", nm, dt[:4], item.get("id")))
             return kind, item["id"]
-    if all_errors and len(all_errors) >= len(queries[:2]) * len(kinds):
+    if all_errors and len(all_errors) >= len(queries[:4]) * len(kinds):
         raise all_errors[-1]
     return None
 

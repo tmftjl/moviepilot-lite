@@ -30,6 +30,11 @@ log_transfer = get_logger("transfer")
 class Engine(object):
     def __init__(self, cfg):
         self.cfg = cfg
+        try:
+            from .mpmeta.shims import configure as _mpmeta_configure
+            _mpmeta_configure(cfg.config_path)
+        except Exception:
+            pass
         self.mediaext = {e.lower() for e in cfg.get("rmt_mediaext") or []}
         self.subext = {e.lower() for e in cfg.get("rmt_subext") or []}
         self.tmdb = TmdbClient(

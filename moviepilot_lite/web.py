@@ -238,6 +238,9 @@ def apply_settings_form(raw, form):
         settings["tv_rename_format"] = g("tv_rename_format")
     settings["rmt_mediaext"] = _split_exts(g("rmt_mediaext"))
     settings["rmt_subext"] = _split_exts(g("rmt_subext"))
+    for _k in ("custom_identifiers", "customization", "custom_release_groups"):
+        if _k in form:
+            settings[_k] = [x.strip() for x in g(_k).splitlines() if x.strip()]
 
     jf = settings.get("jellyfin") or {}
     if "jellyfin_enabled" in form:
@@ -1215,6 +1218,35 @@ def make_server(cfg, history):
   </section>
   </div>
 
+  <section class="panel" id="sec-words">
+    <div class="panel-head">
+      <div class="panel-title-wrap">
+        <span class="panel-ico">{ico_book}</span>
+        <div>
+          <h2>自定义识别词</h2>
+          <span class="panel-hint">每行一条：屏蔽词直接写；替换写「原词 =&gt; 替换词」；集偏移写「前定位 &lt;&gt; 后定位 &gt;&gt; EP+1」；组合写「原词 =&gt; 替换词 &amp;&amp; 前定位 &lt;&gt; 后定位 &gt;&gt; EP+1」</span>
+        </div>
+      </div>
+    </div>
+    <div class="field">
+      <textarea id="f_custom_identifiers" class="mono" name="custom_identifiers" rows="4" spellcheck="false" placeholder="# 示例：&#10;# 无修版 =>&#10;# 某字幕组翻译名 => 正确番名">{custom_identifiers}</textarea>
+      <span class="field-hint"># 开头的行视为注释；保存后重启服务生效</span>
+    </div>
+    <details class="adv">
+      <summary>更多</summary>
+      <div class="form-grid mt-12">
+        <div class="field">
+          <label for="f_customization">自定义占位符</label>
+          <textarea id="f_customization" class="mono" name="customization" rows="2" spellcheck="false">{customization}</textarea>
+        </div>
+        <div class="field">
+          <label for="f_custom_release_groups">自定义制作组 / 字幕组</label>
+          <textarea id="f_custom_release_groups" class="mono" name="custom_release_groups" rows="2" spellcheck="false">{custom_release_groups}</textarea>
+        </div>
+      </div>
+    </details>
+  </section>
+
 </form>
 
 <div class="modal-backdrop" id="envModal" aria-hidden="true">
@@ -1334,6 +1366,10 @@ def make_server(cfg, history):
                               mono=True, hint="留空 = 直连，如 http://127.0.0.1:7890", placeholder="http://127.0.0.1:7890"),
                 dirs_json=dirs_json,
                 dm_cat_opts=dm_cat_opts,
+                ico_book=ICONS["book"],
+                custom_identifiers=e("\n".join(s.get("custom_identifiers") or [])),
+                customization=e("\n".join(s.get("customization") or [])),
+                custom_release_groups=e("\n".join(s.get("custom_release_groups") or [])),
                 var_chips_movie=var_chips_movie,
                 var_chips_tv=var_chips_tv,
                 movie_tpl=e(str(s.get("movie_rename_format") or "")),

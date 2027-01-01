@@ -21,6 +21,9 @@ DEFAULT_SETTINGS = {
                      '.3gp', '.asf', '.m4v', '.flv', '.m2ts', '.strm', '.tp', '.f4v'],
     "rmt_subext": ['.srt', '.ass', '.ssa', '.sup'],
     "default_sub": "zh-cn",
+    "custom_identifiers": [],
+    "customization": [],
+    "custom_release_groups": [],
     "movie_rename_format": (
         "{{title}}{% if year %} ({{year}}){% endif %}"
         "/{{title}}{% if year %} ({{year}}){% endif %}{% if part %}-{{part}}{% endif %}"
